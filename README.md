@@ -45,8 +45,8 @@ The example configuration uses fictional identities and institutions such as:
 
 - Alex
 - Taylor
-- North Bank
-- Maple Credit Union
+- Demo Bank
+- Demo Credit Union
 - Demo Brokerage
 
 The demo suffixes and statement dates are invented for this project.
@@ -93,9 +93,9 @@ Each account defines:
 
 ```js
 {
-  id: "north-chequing",
+  id: "demo-chequing",
   owner: "alex",
-  institution: "North Bank",
+  institution: "Demo Bank",
   name: "Everyday Chequing",
   suffix: "1234",
   cadence: "monthly",
@@ -121,8 +121,8 @@ Known statements use:
 
 ```js
 {
-  id: "north-chequing-2026-09",
-  accountId: "north-chequing",
+  id: "demo-chequing-2026-09",
+  accountId: "demo-chequing",
   periodStart: "2026-09-01",
   periodEnd: "2026-09-30",
   expectedReleaseDate: "2026-10-02",

@@ -16,8 +16,8 @@ assert(data, "demo data should load");
 
 const allowedOwners = new Set(["Alex", "Taylor"]);
 const allowedInstitutions = new Set([
-  "North Bank",
-  "Maple Credit Union",
+  "Demo Bank",
+  "Demo Credit Union",
   "Demo Brokerage",
   "Demo Savings Co."
 ]);

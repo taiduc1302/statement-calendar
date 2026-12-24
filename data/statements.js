@@ -13,9 +13,9 @@ window.statementCalendarData = {
 
   accounts: [
     {
-      id: "north-chequing",
+      id: "demo-chequing",
       owner: "alex",
-      institution: "North Bank",
+      institution: "Demo Bank",
       name: "Everyday Chequing",
       suffix: "1234",
       cadence: "monthly",
@@ -24,9 +24,9 @@ window.statementCalendarData = {
       notes: "Demo calendar-month account."
     },
     {
-      id: "north-rewards",
+      id: "demo-rewards",
       owner: "alex",
-      institution: "North Bank",
+      institution: "Demo Bank",
       name: "Rewards Credit Card",
       suffix: "5678",
       cadence: "monthly",
@@ -35,9 +35,9 @@ window.statementCalendarData = {
       notes: "Demo billing cycle that closes around the 8th."
     },
     {
-      id: "maple-travel",
+      id: "demo-travel",
       owner: "taylor",
-      institution: "Maple Credit Union",
+      institution: "Demo Credit Union",
       name: "Travel Credit Card",
       suffix: "2468",
       cadence: "monthly",
@@ -57,9 +57,9 @@ window.statementCalendarData = {
       notes: "Demo monthly brokerage statement."
     },
     {
-      id: "maple-investment",
+      id: "demo-investment",
       owner: "taylor",
-      institution: "Maple Credit Union",
+      institution: "Demo Credit Union",
       name: "Quarterly Investment Account",
       suffix: "3456",
       cadence: "quarterly",
@@ -89,8 +89,8 @@ window.statementCalendarData = {
 
   statements: [
     {
-      id: "north-chequing-2026-08",
-      accountId: "north-chequing",
+      id: "demo-chequing-2026-08",
+      accountId: "demo-chequing",
       periodStart: "2026-08-01",
       periodEnd: "2026-08-31",
       expectedReleaseDate: "2026-09-02",
@@ -100,8 +100,8 @@ window.statementCalendarData = {
       notes: "Processed in the demo history."
     },
     {
-      id: "north-chequing-2026-09",
-      accountId: "north-chequing",
+      id: "demo-chequing-2026-09",
+      accountId: "demo-chequing",
       periodStart: "2026-09-01",
       periodEnd: "2026-09-30",
       expectedReleaseDate: "2026-10-02",
@@ -110,8 +110,8 @@ window.statementCalendarData = {
       source: "demo statement record"
     },
     {
-      id: "north-rewards-2026-09",
-      accountId: "north-rewards",
+      id: "demo-rewards-2026-09",
+      accountId: "demo-rewards",
       periodStart: "2026-08-09",
       periodEnd: "2026-09-08",
       expectedReleaseDate: "2026-09-09",
@@ -120,8 +120,8 @@ window.statementCalendarData = {
       source: "demo statement record"
     },
     {
-      id: "north-rewards-2026-10",
-      accountId: "north-rewards",
+      id: "demo-rewards-2026-10",
+      accountId: "demo-rewards",
       periodStart: "2026-09-09",
       periodEnd: "2026-10-08",
       expectedReleaseDate: "2026-10-09",
@@ -130,8 +130,8 @@ window.statementCalendarData = {
       source: "demo institution email"
     },
     {
-      id: "maple-travel-2026-09",
-      accountId: "maple-travel",
+      id: "demo-travel-2026-09",
+      accountId: "demo-travel",
       periodStart: "2026-08-21",
       periodEnd: "2026-09-20",
       expectedReleaseDate: "2026-09-21",
@@ -150,8 +150,8 @@ window.statementCalendarData = {
       source: "demo brokerage notification"
     },
     {
-      id: "maple-investment-q3-2026",
-      accountId: "maple-investment",
+      id: "demo-investment-q3-2026",
+      accountId: "demo-investment",
       periodStart: "2026-07-01",
       periodEnd: "2026-09-30",
       expectedReleaseDate: "2026-10-03",
