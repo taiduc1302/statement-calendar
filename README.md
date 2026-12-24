@@ -206,6 +206,8 @@ A generated monthly or quarterly statement becomes a **missing / gap** candidate
 2. the configured `toleranceDays` has also elapsed; and
 3. no matching known statement has replaced the prediction.
 
+Prediction starts with the first recorded statement of an account. Older cycles were never tracked, so they are not shown as gaps. An account without any recorded statement is predicted for the whole window, so enter its latest known statement first.
+
 This keeps gap detection rule-driven instead of hardcoding every future month.
 
 ## Local overrides

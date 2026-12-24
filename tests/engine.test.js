@@ -154,4 +154,35 @@ assert.deepStrictEqual(
 );
 assert.strictEqual(typeof summary.gaps, "number");
 
+const sinceFirstRecord = engine.buildEvents(actualData, "2026-01-01", "2026-12-31", "2026-11-30");
+assert.deepStrictEqual(
+  sinceFirstRecord.map(event => [engine.iso(event.periodEnd), event.isGap]),
+  [["2026-09-30", false], ["2026-10-31", true], ["2026-11-30", false]],
+  "cycles before the first recorded statement are not predicted"
+);
+
+const releaseDayOnlyData = {
+  accounts: [{
+    id: "release-day",
+    cadence: "monthly",
+    rule: { type: "releaseDayOnly", releaseDay: 27, toleranceDays: 2 }
+  }],
+  statements: [{
+    id: "recorded",
+    accountId: "release-day",
+    periodStart: "2026-08-21",
+    periodEnd: "2026-09-20",
+    expectedReleaseDate: "2026-09-27",
+    status: "imported"
+  }]
+};
+assert.deepStrictEqual(
+  engine.buildEvents(releaseDayOnlyData, "2026-09-01", "2026-09-30", "2026-10-10").map(event => event.id),
+  ["recorded"],
+  "a recorded statement with a period replaces a release-day prediction"
+);
+
+process.env.TZ = "America/Toronto";
+assert.strictEqual(engine.daysBetween("2026-03-01", "2026-03-31"), 30, "the spring clock change does not lose a day");
+
 console.log("engine.test.js: all assertions passed");

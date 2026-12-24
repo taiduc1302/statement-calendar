@@ -44,7 +44,7 @@
     const a = parseDate(aValue);
     const b = parseDate(bValue);
     if (!a || !b) return 0;
-    return Math.floor((b - a) / 86400000);
+    return Math.round((b - a) / 86400000); // a day with a clock change has 23 or 25 hours
   }
 
   function ruleLabel(account) {
@@ -165,6 +165,10 @@
     return `${accountId}|release|${iso(expectedReleaseDate) || "unknown"}`;
   }
 
+  function cycleDate(item) {
+    return parseDate(item.periodEnd || item.expectedReleaseDate || item.actualReleaseDate);
+  }
+
   function normalizeStatement(statement, account, asOfValue) {
     const periodStart = parseDate(statement.periodStart);
     const periodEnd = parseDate(statement.periodEnd);
@@ -226,16 +230,28 @@
     const accounts = new Map(data.accounts.map(account => [account.id, account]));
     const generated = data.accounts.flatMap(account => generateAccountEvents(account, from, to));
     const actualByKey = new Map();
+    const firstCycle = new Map();
 
     for (const statement of data.statements || []) {
-      actualByKey.set(
-        statementMatchKey(statement.accountId, statement.periodEnd, statement.expectedReleaseDate),
-        statement
-      );
+      // The release key serves rules without a period, even when the record has one.
+      for (const periodEnd of [null, statement.periodEnd]) {
+        actualByKey.set(
+          statementMatchKey(statement.accountId, periodEnd, statement.expectedReleaseDate),
+          statement
+        );
+      }
+      const cycle = cycleDate(statement);
+      const first = firstCycle.get(statement.accountId);
+      if (cycle && (!first || cycle < first)) firstCycle.set(statement.accountId, cycle);
     }
 
+    // Cycles before the first recorded statement were never tracked, so they are not gaps.
+    const tracked = generated.filter(event =>
+      event.status === "manual" || !(cycleDate(event) < firstCycle.get(event.accountId))
+    );
+
     const usedActualIds = new Set();
-    const merged = generated.map(event => {
+    const merged = tracked.map(event => {
       const match = actualByKey.get(
         statementMatchKey(
           event.accountId,
