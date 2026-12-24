@@ -4,6 +4,8 @@
   root.StatementCalendarEngine = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   const TERMINAL_STATUSES = new Set(["confirmed", "uploaded", "imported", "manual"]);
+  // A long weekend moves a date by up to four days; cycles are at least 28 days apart, so 5 cannot reach a neighbour.
+  const SAME_CYCLE_DAYS = 5;
 
   function parseDate(value) {
     if (!value) return null;
@@ -160,9 +162,23 @@
     return expected > asOf ? "expected" : "likely";
   }
 
-  function statementMatchKey(accountId, periodEnd, expectedReleaseDate) {
-    if (periodEnd) return `${accountId}|period|${iso(periodEnd)}`;
-    return `${accountId}|release|${iso(expectedReleaseDate) || "unknown"}`;
+  function daysOffPrediction(event, statement) {
+    // Release dates serve rules and records without a period.
+    const [predicted, recorded] = event.periodEnd && statement.periodEnd
+      ? [event.periodEnd, statement.periodEnd]
+      : [event.expectedReleaseDate, statement.expectedReleaseDate || statement.actualReleaseDate];
+    return recorded ? Math.abs(daysBetween(predicted, recorded)) : Infinity;
+  }
+
+  function findRecorded(event, statements) {
+    // A manual review date is a reminder, not a predicted cycle, so only the same day counts.
+    let distance = event.status === "manual" ? 0 : SAME_CYCLE_DAYS;
+    let nearest = null;
+    for (const statement of statements) {
+      const days = statement.accountId === event.accountId ? daysOffPrediction(event, statement) : Infinity;
+      if (days <= distance) [distance, nearest] = [days, statement];
+    }
+    return nearest;
   }
 
   function cycleDate(item) {
@@ -229,17 +245,9 @@
     const asOf = parseDate(asOfValue);
     const accounts = new Map(data.accounts.map(account => [account.id, account]));
     const generated = data.accounts.flatMap(account => generateAccountEvents(account, from, to));
-    const actualByKey = new Map();
     const firstCycle = new Map();
 
     for (const statement of data.statements || []) {
-      // The release key serves rules without a period, even when the record has one.
-      for (const periodEnd of [null, statement.periodEnd]) {
-        actualByKey.set(
-          statementMatchKey(statement.accountId, periodEnd, statement.expectedReleaseDate),
-          statement
-        );
-      }
       const cycle = cycleDate(statement);
       const first = firstCycle.get(statement.accountId);
       if (cycle && (!first || cycle < first)) firstCycle.set(statement.accountId, cycle);
@@ -252,13 +260,7 @@
 
     const usedActualIds = new Set();
     const merged = tracked.map(event => {
-      const match = actualByKey.get(
-        statementMatchKey(
-          event.accountId,
-          event.periodEnd ? iso(event.periodEnd) : null,
-          event.expectedReleaseDate ? iso(event.expectedReleaseDate) : null
-        )
-      );
+      const match = findRecorded(event, data.statements || []);
       if (!match) return event;
       usedActualIds.add(match.id);
       return normalizeStatement(match, accounts.get(match.accountId), asOf);

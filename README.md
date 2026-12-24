@@ -206,6 +206,8 @@ A generated monthly or quarterly statement becomes a **missing / gap** candidate
 2. the configured `toleranceDays` has also elapsed; and
 3. no matching known statement has replaced the prediction.
 
+A recorded statement replaces the prediction when it is at most five days away from it: by period end when both have one, otherwise by release date. Closing and release days move by a few days around weekends and holidays, and cycles are at least 28 days apart, so a neighbouring cycle is never taken. If two records are that close, the nearest one replaces the prediction and the other stays visible. `toleranceDays` is something else: how late a release may be before it counts as a gap.
+
 Prediction starts with the first recorded statement of an account. Older cycles were never tracked, so they are not shown as gaps. An account without any recorded statement is predicted for the whole window, so enter its latest known statement first.
 
 This keeps gap detection rule-driven instead of hardcoding every future month.

@@ -185,4 +185,51 @@ assert.deepStrictEqual(
 process.env.TZ = "America/Toronto";
 assert.strictEqual(engine.daysBetween("2026-03-01", "2026-03-31"), 30, "the spring clock change does not lose a day");
 
+// A closing or release day moves with weekends and holidays: a record near a predicted cycle is that cycle.
+const cycles = events => events.map(event => [engine.iso(event.periodEnd || event.expectedReleaseDate), event.status, event.isGap]);
+const recordedCycles = (rule, statements, asOf = "2026-11-20") => cycles(engine.buildEvents(
+  { accounts: [{ id: "moving", cadence: "monthly", rule }], statements: statements.map((statement, index) => ({ id: `r${index}`, accountId: "moving", status: "imported", ...statement })) },
+  "2026-09-01", "2026-11-30", asOf
+));
+const closingDayRule = { type: "fixedRange", startDay: 9, endDay: 8, releaseDay: 9, toleranceDays: 0 };
+assert.deepStrictEqual(
+  recordedCycles(closingDayRule, [
+    { periodEnd: "2026-09-08", expectedReleaseDate: "2026-09-09" },
+    { periodEnd: "2026-10-09", expectedReleaseDate: "2026-10-10" }
+  ]),
+  [["2026-09-08", "imported", false], ["2026-10-09", "imported", false], ["2026-11-08", "likely", true]],
+  "a closing day off by one replaces its own prediction and leaves the next cycle a gap"
+);
+assert.deepStrictEqual(
+  recordedCycles({ type: "releaseDayOnly", releaseDay: 15, toleranceDays: 0 }, [
+    { periodEnd: "2026-09-08", expectedReleaseDate: "2026-09-15" },
+    { periodEnd: "2026-10-08", expectedReleaseDate: "2026-10-16" },
+    { actualReleaseDate: "2026-11-13" }
+  ]).map(row => row.slice(1)),
+  [["imported", false], ["imported", false], ["imported", false]],
+  "a release day off by one or two replaces its prediction"
+);
+const offBy = day => recordedCycles(closingDayRule, [
+  { periodEnd: "2026-09-08", expectedReleaseDate: "2026-09-09" },
+  { periodEnd: day, expectedReleaseDate: day }
+], "2026-10-31").filter(row => row[2]).map(row => row[0]);
+assert.deepStrictEqual(offBy("2026-10-03"), [], "five days early is still the same cycle");
+assert.deepStrictEqual(offBy("2026-10-13"), [], "five days late is still the same cycle");
+assert.deepStrictEqual(offBy("2026-10-02"), ["2026-10-08"], "six days early is not");
+assert.deepStrictEqual(offBy("2026-10-14"), ["2026-10-08"], "six days late is not");
+assert.deepStrictEqual(
+  recordedCycles(closingDayRule, [
+    { periodEnd: "2026-09-08", expectedReleaseDate: "2026-09-09" },
+    { periodEnd: "2026-10-06", expectedReleaseDate: "2026-10-07", status: "uploaded" },
+    { periodEnd: "2026-10-08", expectedReleaseDate: "2026-10-09" }
+  ], "2026-10-31"),
+  [["2026-09-08", "imported", false], ["2026-10-06", "uploaded", false], ["2026-10-08", "imported", false], ["2026-11-08", "expected", false]],
+  "the nearest record takes the prediction and a second one stays visible"
+);
+const reviewed = engine.buildEvents({
+  accounts: manualData.accounts,
+  statements: [{ id: "near-review", accountId: "manual", expectedReleaseDate: "2026-10-13", status: "imported" }]
+}, "2026-10-01", "2026-10-31", "2026-10-20");
+assert.deepStrictEqual(reviewed.map(event => event.status), ["imported", "manual"], "a manual review date is no predicted cycle");
+
 console.log("engine.test.js: all assertions passed");
