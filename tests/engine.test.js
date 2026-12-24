@@ -209,6 +209,13 @@ assert.deepStrictEqual(
   [["imported", false], ["imported", false], ["imported", false]],
   "a release day off by one or two replaces its prediction"
 );
+assert.deepStrictEqual(
+  recordedCycles({ type: "releaseDayOnly", releaseDay: 15, toleranceDays: 0 }, [
+    { expectedReleaseDate: "2026-09-15", actualReleaseDate: "2026-10-13" }
+  ], "2026-10-31"),
+  [["2026-09-15", "imported", false], ["2026-10-15", "likely", true], ["2026-11-15", "expected", false]],
+  "the expected date names the cycle, so a very late release does not hide the next gap"
+);
 const offBy = day => recordedCycles(closingDayRule, [
   { periodEnd: "2026-09-08", expectedReleaseDate: "2026-09-09" },
   { periodEnd: day, expectedReleaseDate: day }

@@ -163,7 +163,8 @@
   }
 
   function daysOffPrediction(event, statement) {
-    // Release dates serve rules and records without a period.
+    // Release dates serve rules and records without a period. The expected date names the cycle;
+    // the actual date of a very late release would point to the next one.
     const [predicted, recorded] = event.periodEnd && statement.periodEnd
       ? [event.periodEnd, statement.periodEnd]
       : [event.expectedReleaseDate, statement.expectedReleaseDate || statement.actualReleaseDate];
