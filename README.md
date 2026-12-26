@@ -204,7 +204,9 @@ A monthly or quarterly statement becomes a **missing / gap** candidate when:
 
 1. its expected release date has passed;
 2. the configured `toleranceDays` has also elapsed; and
-3. no matching known statement has replaced the prediction, or the one that did is still `expected` or `likely`.
+3. no record of that cycle shows that the statement came.
+
+A record shows it with the status `confirmed`, `uploaded` or `imported`, or with an `actualReleaseDate` up to the as-of date. A record that is only `expected` or `likely` does not. A `manual` record is not a gap but becomes overdue.
 
 A recorded statement replaces the prediction when it is at most five days away from it: by period end when both have one, otherwise by release date. The release date is `expectedReleaseDate`; `actualReleaseDate` counts only when no expected date is entered, because a very late release would otherwise stand in for the next cycle. So enter the date the rule gives as the expected one and the real date as the actual one. Closing and release days move by a few days around weekends and holidays, and cycles are at least 28 days apart, so a neighbouring cycle is never taken. If two records are that close, the nearest one replaces the prediction and the other stays visible. `toleranceDays` is something else: how late a release may be before it counts as a gap.
 

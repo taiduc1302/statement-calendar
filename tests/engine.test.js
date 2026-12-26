@@ -286,4 +286,48 @@ assert.deepStrictEqual(awaited(undefined, "2026-10-31"), ["2026-09-30", "likely"
 assert.deepStrictEqual(awaited("expected", "2026-10-05"), ["2026-09-30", "likely", false], "not within the tolerance");
 assert.deepStrictEqual(awaited("confirmed", "2026-10-31"), ["2026-09-30", "confirmed", false], "not when its release is confirmed");
 
+// A release date up to the as-of date, or a second record of the same cycle that came, is proof.
+const september = { periodEnd: "2026-09-30", expectedReleaseDate: "2026-10-02" };
+const gapsOf = (statements, overrides, rule = { type: "calendarMonth", releaseDay: 2, toleranceDays: 3 }, cadence = "monthly") => engine.buildEvents({
+  accounts: [{ id: "proof", cadence, rule }],
+  statements: [{ id: "august", periodEnd: "2026-08-31", expectedReleaseDate: "2026-09-02", status: "imported" }, ...statements]
+    .map((statement, index) => ({ id: `p${index}`, accountId: "proof", ...statement }))
+}, "2026-09-01", "2026-10-31", "2026-10-31", overrides).filter(event => event.isGap).map(event => event.id);
+for (const status of [undefined, "expected", "likely"]) {
+  assert.deepStrictEqual(gapsOf([{ ...september, status, actualReleaseDate: "2026-10-02" }]), [], `released on its day, status ${status}: no gap`);
+  assert.deepStrictEqual(gapsOf([{ ...september, status, actualReleaseDate: "2026-10-31" }]), [], `released on the as-of date, status ${status}: no gap`);
+  assert.deepStrictEqual(gapsOf([{ ...september, status, actualReleaseDate: "2026-11-01" }]), ["p1"], `release still ahead, status ${status}: a gap`);
+  assert.deepStrictEqual(gapsOf([{ ...september, status }]), ["p1"], `no sign that it came, status ${status}: a gap`);
+}
+assert.deepStrictEqual(
+  gapsOf([{ ...september, expectedReleaseDate: "2026-10-03", actualReleaseDate: "2026-10-04" }], {}, { type: "quarterly", releaseDay: 3, toleranceDays: 5 }, "quarterly"),
+  [],
+  "a released quarter is no gap"
+);
+const placeholder = { ...september, id: "placeholder", status: "expected" };
+const dayLater = { periodEnd: "2026-10-01", expectedReleaseDate: "2026-10-03" };
+for (const came of [{ ...september, status: "imported" }, { ...dayLater, status: "imported" }, { ...september, actualReleaseDate: "2026-10-02" }]) {
+  assert.deepStrictEqual(gapsOf([placeholder, came]), [], "a placeholder before the statement that came is no gap");
+  assert.deepStrictEqual(gapsOf([came, placeholder]), [], "nor after it");
+}
+const twice = [placeholder, { ...september, id: "second", status: "expected" }];
+assert.deepStrictEqual(gapsOf(twice, { second: { status: "imported" } }), [], "a local status is proof too");
+assert.deepStrictEqual(gapsOf(twice).length > 0, true, "two placeholders prove nothing");
+assert.deepStrictEqual(
+  gapsOf([placeholder, { periodEnd: "2026-10-31", expectedReleaseDate: "2026-11-02", status: "imported" }]),
+  ["placeholder"],
+  "the statement of the next cycle proves nothing"
+);
+
+// A release day that is missing in a short month is the last day, as with the other rules, but never the closing day.
+const februaryRelease = (endDay, releaseDay, year = 2027) => engine.iso(engine.generateAccountEvents(
+  { id: "release", rule: { type: "fixedRange", startDay: endDay + 1, endDay, releaseDay } }, `${year}-01-01`, `${year}-04-30`
+).find(event => engine.iso(event.periodEnd).startsWith(`${year}-02`)).expectedReleaseDate);
+assert.strictEqual(februaryRelease(8, 31), "2027-02-28", "released on the 31st, closed on the 8th");
+assert.strictEqual(februaryRelease(25, 30), "2027-02-28", "released on the 30th, closed on the 25th");
+assert.strictEqual(februaryRelease(8, 31, 2028), "2028-02-29", "the same in a leap year");
+assert.strictEqual(februaryRelease(28, 29), "2027-03-01", "closed on the last day: released the day after");
+assert.strictEqual(februaryRelease(28, 30), "2027-03-01", "so too with a later release day");
+assert.strictEqual(februaryRelease(28, 5), "2027-03-05", "a release in the next month is not touched");
+
 console.log("engine.test.js: all assertions passed");

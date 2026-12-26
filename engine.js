@@ -3,7 +3,8 @@
   if (typeof module === "object" && module.exports) module.exports = api;
   root.StatementCalendarEngine = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
-  const TERMINAL_STATUSES = new Set(["confirmed", "uploaded", "imported", "manual"]);
+  const RECEIVED_STATUSES = new Set(["confirmed", "uploaded", "imported"]);
+  const TERMINAL_STATUSES = new Set([...RECEIVED_STATUSES, "manual"]);
   // A long weekend moves a date by up to four days; cycles are at least 28 days apart, so 5 cannot reach a neighbour.
   const SAME_CYCLE_DAYS = 5;
 
@@ -42,8 +43,8 @@
     return new Date(year, monthIndex, Math.min(day, last), 12, 0, 0, 0);
   }
 
-  // For a day that follows a closing day: when the month is too short for it, that is the 1st of the next month.
-  function dayAfterClosing(year, monthIndex, day) {
+  // A period starts the day after a closing day: when the month is too short for it, that is the 1st of the next month.
+  function startAfterClosing(year, monthIndex, day) {
     const last = new Date(year, monthIndex + 1, 0).getDate();
     return new Date(year, monthIndex, Math.min(day, last + 1), 12, 0, 0, 0);
   }
@@ -133,11 +134,13 @@
         const periodEnd = safeDate(y, m, rule.endDay);
         const startMonth = rule.startDay > rule.endDay ? m - 1 : m;
         const releaseDay = rule.releaseDay || rule.endDay + 1;
+        const release = safeDate(y, releaseDay < rule.endDay ? m + 1 : m, releaseDay);
         event = generatedEvent(
           account,
-          dayAfterClosing(y, startMonth, rule.startDay),
+          startAfterClosing(y, startMonth, rule.startDay),
           periodEnd,
-          releaseDay > rule.endDay ? dayAfterClosing(y, m, releaseDay) : safeDate(y, releaseDay < rule.endDay ? m + 1 : m, releaseDay)
+          // In a short month both days can become the last one; a later release day is then the day after.
+          releaseDay > rule.endDay && release <= periodEnd ? addDays(periodEnd, 1) : release
         );
       } else if (rule.type === "releaseDayOnly") {
         event = generatedEvent(account, null, null, safeDate(y, m, rule.releaseDay || 27));
@@ -187,6 +190,12 @@
     return nearest;
   }
 
+  // Its status or a release date up to the as-of date shows that a statement came; "expected" and "likely" do not.
+  function hasCome(statement, asOf) {
+    const released = parseDate(statement.actualReleaseDate);
+    return RECEIVED_STATUSES.has(statement.status) || Boolean(released && released <= asOf);
+  }
+
   function cycleDate(item) {
     return parseDate(item.periodEnd || item.expectedReleaseDate || item.actualReleaseDate);
   }
@@ -215,7 +224,7 @@
     };
   }
 
-  function decorateEvent(event, account, asOfValue) {
+  function decorateEvent(event, account, asOfValue, cycleCame) {
     const asOf = parseDate(asOfValue);
     const expected = event.expectedReleaseDate;
     const toleranceDays = account.rule?.toleranceDays ?? 0;
@@ -227,8 +236,9 @@
         ? resolvePredictedStatus(account, expected, asOf)
         : event.status;
 
-    // A record that is only "expected" is no proof that the statement came, so it can be a gap like a prediction.
+    // A record without proof that the statement came can be a gap like a prediction.
     const isGap = Boolean(
+      !cycleCame &&
       inferredStatus === "likely" &&
       expected &&
       addDays(expected, toleranceDays) < asOf &&
@@ -281,9 +291,15 @@
       if (anchor && anchor >= from && anchor <= to) merged.push(normalized);
     }
 
+    const received = (data.statements || []).filter(statement => hasCome({ ...statement, ...overrides[statement.id] }, asOf));
+
     return merged.map(event => {
       const account = accounts.get(event.accountId);
-      let decorated = decorateEvent(event, account, asOf);
+      // The proof can stand in the record itself or in a second record of the same cycle.
+      const cycleCame = received.some(statement =>
+        statement.accountId === event.accountId && daysOffPrediction(event, statement) <= SAME_CYCLE_DAYS
+      );
+      let decorated = decorateEvent(event, account, asOf, cycleCame);
       const override = overrides[event.id];
       if (override?.status) {
         const due = decorated.expectedReleaseDate || decorated.calendarDate;
