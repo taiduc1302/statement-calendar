@@ -42,6 +42,12 @@
     return new Date(year, monthIndex, Math.min(day, last), 12, 0, 0, 0);
   }
 
+  // For a day that follows a closing day: when the month is too short for it, that is the 1st of the next month.
+  function dayAfterClosing(year, monthIndex, day) {
+    const last = new Date(year, monthIndex + 1, 0).getDate();
+    return new Date(year, monthIndex, Math.min(day, last + 1), 12, 0, 0, 0);
+  }
+
   function daysBetween(aValue, bValue) {
     const a = parseDate(aValue);
     const b = parseDate(bValue);
@@ -55,7 +61,7 @@
       return `Calendar month; expected around day ${rule.releaseDay || 2} of the following month`;
     }
     if (rule.type === "fixedRange") {
-      return `Cycle day ${rule.startDay} to ${rule.endDay}; expected around day ${rule.releaseDay || rule.endDay + 1}`;
+      return `Cycle day ${rule.startDay} to ${rule.endDay}; expected ${rule.releaseDay ? `around day ${rule.releaseDay}` : "the day after it closes"}`;
     }
     if (rule.type === "releaseDayOnly") {
       return `Expected around day ${rule.releaseDay || 27}; exact statement period must be confirmed`;
@@ -127,12 +133,11 @@
         const periodEnd = safeDate(y, m, rule.endDay);
         const startMonth = rule.startDay > rule.endDay ? m - 1 : m;
         const releaseDay = rule.releaseDay || rule.endDay + 1;
-        const releaseMonth = releaseDay < rule.endDay ? m + 1 : m;
         event = generatedEvent(
           account,
-          safeDate(y, startMonth, rule.startDay),
+          dayAfterClosing(y, startMonth, rule.startDay),
           periodEnd,
-          safeDate(y, releaseMonth, releaseDay)
+          releaseDay > rule.endDay ? dayAfterClosing(y, m, releaseDay) : safeDate(y, releaseDay < rule.endDay ? m + 1 : m, releaseDay)
         );
       } else if (rule.type === "releaseDayOnly") {
         event = generatedEvent(account, null, null, safeDate(y, m, rule.releaseDay || 27));
@@ -222,8 +227,8 @@
         ? resolvePredictedStatus(account, expected, asOf)
         : event.status;
 
+    // A record that is only "expected" is no proof that the statement came, so it can be a gap like a prediction.
     const isGap = Boolean(
-      event.generated &&
       inferredStatus === "likely" &&
       expected &&
       addDays(expected, toleranceDays) < asOf &&

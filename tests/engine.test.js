@@ -239,4 +239,51 @@ const reviewed = engine.buildEvents({
 }, "2026-10-01", "2026-10-31", "2026-10-20");
 assert.deepStrictEqual(reviewed.map(event => event.status), ["imported", "manual"], "a manual review date is no predicted cycle");
 
+// Closing days 28 to 31 in short months, a leap year included: no day is counted twice, no release falls on the closing day.
+const monthEnd = endDay => ({ type: "fixedRange", startDay: endDay === 31 ? 1 : endDay + 1, endDay, toleranceDays: 0 });
+for (const endDay of [28, 29, 30, 31]) {
+  for (const year of [2027, 2028]) {
+    const list = engine.generateAccountEvents({ id: "short", rule: monthEnd(endDay) }, `${year}-01-01`, `${year}-12-31`);
+    list.forEach((event, index) => {
+      const closed = engine.iso(event.periodEnd);
+      assert.strictEqual(engine.daysBetween(closed, event.expectedReleaseDate), 1, `closing day ${endDay}: ${closed} is released the day after`);
+      if (index) assert.strictEqual(engine.daysBetween(list[index - 1].periodEnd, event.periodStart), 1, `closing day ${endDay}: the period to ${closed} starts the day after the last one`);
+    });
+  }
+}
+assert.strictEqual(
+  engine.ruleLabel({ rule: monthEnd(31) }),
+  "Cycle day 1 to 31; expected the day after it closes",
+  "there is no day 32"
+);
+
+// One missing statement stays a gap, and the only one, when all others came up to four days off a month-end rule.
+for (const rule of [monthEnd(29), monthEnd(31), { type: "releaseDayOnly", releaseDay: 30 }, { type: "calendarMonth", releaseDay: 31 }]) {
+  const due = engine.generateAccountEvents({ id: "end", rule }, "2027-11-01", "2028-04-30");
+  for (const shift of [-4, 4]) {
+    for (let missing = 1; missing < due.length; missing++) {
+      const statements = due.map((event, index) => ({
+        id: `s${index}`,
+        accountId: "end",
+        periodEnd: event.periodEnd && engine.iso(engine.addDays(event.periodEnd, shift)),
+        expectedReleaseDate: engine.iso(engine.addDays(event.expectedReleaseDate, shift)),
+        status: "imported"
+      })).filter((_, index) => index !== missing);
+      const gaps = engine.buildEvents({ accounts: [{ id: "end", cadence: "monthly", rule }], statements }, "2027-11-01", "2028-04-30", "2028-05-20")
+        .filter(event => event.isGap).map(event => engine.iso(event.expectedReleaseDate));
+      assert.deepStrictEqual(gaps, [engine.iso(due[missing].expectedReleaseDate)], `${rule.type}, shift ${shift}: only the missing statement is a gap`);
+    }
+  }
+}
+
+// A statement entered as still awaited is no proof that it came.
+const awaited = (status, asOf) => recordedCycles({ type: "calendarMonth", releaseDay: 2, toleranceDays: 3 }, [
+  { periodEnd: "2026-08-31", expectedReleaseDate: "2026-09-02" },
+  { periodEnd: "2026-09-30", expectedReleaseDate: "2026-10-02", status }
+], asOf)[1];
+assert.deepStrictEqual(awaited("expected", "2026-10-31"), ["2026-09-30", "likely", true], "an awaited statement past its tolerance is a gap");
+assert.deepStrictEqual(awaited(undefined, "2026-10-31"), ["2026-09-30", "likely", true], "so is one without a status");
+assert.deepStrictEqual(awaited("expected", "2026-10-05"), ["2026-09-30", "likely", false], "not within the tolerance");
+assert.deepStrictEqual(awaited("confirmed", "2026-10-31"), ["2026-09-30", "confirmed", false], "not when its release is confirmed");
+
 console.log("engine.test.js: all assertions passed");
