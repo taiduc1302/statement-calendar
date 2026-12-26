@@ -213,6 +213,7 @@
           <span class="status-pill" style="--pill-color:${meta.color}">${escapeHtml(meta.label)}</span>
         </div>
         <div class="meta">${escapeHtml(ownerName(account))} · ${escapeHtml(overdue)}${gap}</div>
+        ${event.cycleNote ? `<div class="meta">${escapeHtml(event.cycleNote)}</div>` : ""}
       </button>`;
     }).join("") : '<div class="empty-state">Nothing currently needs attention.</div>';
 
@@ -251,6 +252,7 @@
             expected ${fmtOptionalDate(event.expectedReleaseDate)}
             ${event.actualReleaseDate ? ` · actual ${fmtDate(event.actualReleaseDate)}` : ""}
           </div>
+          ${event.cycleNote ? `<div class="muted small">${escapeHtml(event.cycleNote)}</div>` : ""}
         </div>
         <div class="timeline-status">
           ${gapLabel}
@@ -342,6 +344,7 @@
       detail("Prediction rule", escapeHtml(ENGINE.ruleLabel(account))),
       detail("Tolerance", `${activeEvent.toleranceDays || 0} day(s)`),
       detail("Gap state", activeEvent.isGap ? "Missing / gap detected" : activeEvent.manualOverdue ? "Manual review overdue" : "No gap detected"),
+      ...(activeEvent.cycleNote ? [detail("Check", escapeHtml(activeEvent.cycleNote))] : []),
       detail("Notes", escapeHtml(activeEvent.notes || account.notes || "—"))
     ].join("");
 

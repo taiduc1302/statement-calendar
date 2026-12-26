@@ -305,8 +305,8 @@ assert.deepStrictEqual(
   "a released quarter is no gap"
 );
 const placeholder = { ...september, id: "placeholder", status: "expected" };
-const dayLater = { periodEnd: "2026-10-01", expectedReleaseDate: "2026-10-03" };
-for (const came of [{ ...september, status: "imported" }, { ...dayLater, status: "imported" }, { ...september, actualReleaseDate: "2026-10-02" }]) {
+const closedDayLater = { periodEnd: "2026-10-01", expectedReleaseDate: "2026-10-02" };
+for (const came of [{ ...september, status: "imported" }, { ...closedDayLater, status: "imported" }, { ...september, actualReleaseDate: "2026-10-02" }]) {
   assert.deepStrictEqual(gapsOf([placeholder, came]), [], "a placeholder before the statement that came is no gap");
   assert.deepStrictEqual(gapsOf([came, placeholder]), [], "nor after it");
 }
@@ -318,6 +318,56 @@ assert.deepStrictEqual(
   ["placeholder"],
   "the statement of the next cycle proves nothing"
 );
+
+// A received record stands for one cycle at most, its own period first. In doubt the gap is shown, with a note.
+const juneRule = { type: "calendarMonth", releaseDay: 6, toleranceDays: 4 };
+const inJune = (statements, rule = juneRule) => engine.buildEvents({
+  accounts: [{ id: "one", cadence: "monthly", rule }],
+  statements: statements.map((statement, index) => ({ id: `o${index}`, accountId: "one", ...statement }))
+}, "2027-05-01", "2027-06-20", "2027-06-20");
+const juneGaps = (...args) => inJune(...args).filter(event => event.isGap).map(event => event.generated ? engine.iso(event.expectedReleaseDate) : event.id);
+const april = { periodEnd: "2027-04-30", expectedReleaseDate: "2027-05-06", status: "uploaded" };
+const aprilVeryLate = { periodEnd: "2027-04-30", actualReleaseDate: "2027-06-05", status: "imported" };
+const aprilAgain = { periodEnd: "2027-04-30", expectedReleaseDate: "2027-06-04", status: "imported" };
+const mayAwaited = { expectedReleaseDate: "2027-06-06", status: "expected" };
+const releaseSix = { type: "releaseDayOnly", releaseDay: 6, toleranceDays: 4 };
+assert.deepStrictEqual(juneGaps([aprilVeryLate, mayAwaited]), ["o1"], "a very late statement of April does not cover May");
+assert.deepStrictEqual(juneGaps([mayAwaited, aprilVeryLate]), ["o0"], "in either order");
+assert.deepStrictEqual(juneGaps([april, aprilAgain, mayAwaited]), ["o2"], "nor does a second copy of April");
+assert.deepStrictEqual(juneGaps([aprilVeryLate]), ["2027-06-06"], "nor without an awaited record");
+assert.deepStrictEqual(juneGaps([april, aprilAgain, mayAwaited], releaseSix), ["o2"], "nor with a release-day rule");
+assert.deepStrictEqual(juneGaps([april, aprilAgain], releaseSix), ["2027-06-06"], "nor there without an awaited record");
+assert.strictEqual(juneGaps([aprilVeryLate, mayAwaited], releaseSix).includes("o1"), true, "a very late release does not cover May there either");
+assert.match(inJune([april, aprilAgain], releaseSix).find(event => event.id === "o1").cycleNote, /no cycle/, "the copy says that it counts for no cycle");
+for (const may of [
+  { periodEnd: "2027-05-31", actualReleaseDate: "2027-06-09", status: "imported" },
+  { expectedReleaseDate: "2027-06-06", status: "imported" },
+  { periodEnd: "2027-05-28", expectedReleaseDate: "2027-06-06", status: "confirmed" }
+]) assert.deepStrictEqual(juneGaps([april, mayAwaited, may]), [], "the statement of May covers May");
+
+const mayPlaceholder = { ...mayAwaited, periodEnd: "2027-05-31" };
+const extra = { periodEnd: "2027-06-03", expectedReleaseDate: "2027-06-09", status: "imported" };
+const doubtful = inJune([april, mayPlaceholder, extra]);
+assert.deepStrictEqual(doubtful.filter(event => event.isGap).map(event => event.id), ["o1"], "a statement with other dates does not hide an awaited one");
+assert.match(doubtful.find(event => event.id === "o1").cycleNote, /2027-06-03/, "the note names the statement that may be the same");
+assert.deepStrictEqual(juneGaps([april, extra]), [], "without an awaited record it still replaces the prediction");
+assert.match(inJune([april, extra]).find(event => event.id === "o1").cycleNote, /2027-05-31/, "and its note names the cycle it is taken for");
+assert.deepStrictEqual(inJune([april, { ...mayPlaceholder, status: "imported" }]).map(event => event.cycleNote), [null, null], "statements on the rule carry no note");
+
+assert.deepStrictEqual(inJune([april], { type: "manual" }).map(event => event.cycleNote), [null], "nor do records of an account without cycles");
+assert.deepStrictEqual(engine.buildEvents({
+  accounts: [{ id: "one", cadence: "monthly", rule: juneRule }],
+  statements: [april, mayPlaceholder, extra].map((statement, index) => ({ id: `o${index}`, accountId: "one", ...statement }))
+}, "2027-05-01", "2027-06-20", "2027-06-20", { o1: { status: "imported" } }).filter(event => event.isGap || event.id === "o1").map(event => [event.id, event.isGap, event.cycleNote]), [["o1", false, null]], "a local status settles the doubt");
+
+for (const periodEnd of ["2027-05-31", undefined]) {
+  const released = actualReleaseDate => juneGaps([april, { ...mayAwaited, periodEnd, actualReleaseDate }]);
+  assert.deepStrictEqual(released("2027-05-06"), ["o1"], `released before its period ended, period end ${periodEnd}: no proof`);
+  assert.deepStrictEqual(released("2027-05-30"), ["o1"], `nor on the day before the end, period end ${periodEnd}`);
+  assert.deepStrictEqual(released("2027-05-31"), [], `released on the closing day, period end ${periodEnd}: proof`);
+}
+assert.deepStrictEqual(juneGaps([april, { ...mayAwaited, actualReleaseDate: "2027-05-06" }], releaseSix), ["o1"], "released a month early under a release-day rule: no proof");
+assert.deepStrictEqual(juneGaps([april, { ...mayAwaited, actualReleaseDate: "2027-06-03" }], releaseSix), [], "released three days early: proof");
 
 // A release day that is missing in a short month is the last day, as with the other rules, but never the closing day.
 const februaryRelease = (endDay, releaseDay, year = 2027) => engine.iso(engine.generateAccountEvents(

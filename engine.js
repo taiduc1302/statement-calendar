@@ -170,30 +170,74 @@
     return expected > asOf ? "expected" : "likely";
   }
 
-  function daysOffPrediction(event, statement) {
-    // Release dates serve rules and records without a period. The expected date names the cycle;
-    // the actual date of a very late release would point to the next one.
-    const [predicted, recorded] = event.periodEnd && statement.periodEnd
-      ? [event.periodEnd, statement.periodEnd]
-      : [event.expectedReleaseDate, statement.expectedReleaseDate || statement.actualReleaseDate];
-    return recorded ? Math.abs(daysBetween(predicted, recorded)) : Infinity;
+  function sameDay(a, b) {
+    return Boolean(a && b) && daysBetween(a, b) === 0;
   }
 
-  function findRecorded(event, statements) {
-    // A manual review date is a reminder, not a predicted cycle, so only the same day counts.
-    let distance = event.status === "manual" ? 0 : SAME_CYCLE_DAYS;
-    let nearest = null;
-    for (const statement of statements) {
-      const days = statement.accountId === event.accountId ? daysOffPrediction(event, statement) : Infinity;
-      if (days <= distance) [distance, nearest] = [days, statement];
+  // The one cycle a record stands for, or none: the nearest by its own period end, by release date where a period is missing.
+  // The expected date names the cycle; the actual date of a very late release would point to the next one.
+  function ownCycle(statement, account) {
+    const periodEnd = parseDate(statement.periodEnd);
+    const release = parseDate(statement.expectedReleaseDate || statement.actualReleaseDate);
+    const anchor = periodEnd || release;
+    if (!anchor) return { statement, cycle: null };
+    const near = generateAccountEvents(account, addMonths(anchor, -2), addMonths(anchor, 6));
+    let cycle = null;
+    let daysOff = Infinity;
+    for (const event of near) {
+      const [predicted, recorded] = event.periodEnd && periodEnd ? [event.periodEnd, periodEnd] : [event.expectedReleaseDate, release];
+      const days = recorded ? Math.abs(daysBetween(predicted, recorded)) : Infinity;
+      // A manual review date is a reminder, not a predicted cycle, so only the same day counts.
+      if (days <= (event.status === "manual" ? 0 : SAME_CYCLE_DAYS) && days < daysOff) [cycle, daysOff] = [event, days];
     }
-    return nearest;
+    // Without predicted periods: a release day between the period end and this one means the record may be an older statement.
+    if (cycle && !cycle.periodEnd && periodEnd && near.some(event =>
+      event.expectedReleaseDate >= periodEnd && event.expectedReleaseDate < cycle.expectedReleaseDate
+    )) cycle = null;
+    return { statement, cycle, daysOff };
   }
 
-  // Its status or a release date up to the as-of date shows that a statement came; "expected" and "likely" do not.
-  function hasCome(statement, asOf) {
+  // Its status shows that a statement came, or a release date up to the as-of date that is not before the end of its period.
+  function hasCome({ statement, cycle }, asOf) {
+    if (RECEIVED_STATUSES.has(statement.status)) return true;
     const released = parseDate(statement.actualReleaseDate);
-    return RECEIVED_STATUSES.has(statement.status) || Boolean(released && released <= asOf);
+    const earliest = parseDate(statement.periodEnd || cycle?.periodEnd) ||
+      (statement.expectedReleaseDate ? addDays(statement.expectedReleaseDate, -SAME_CYCLE_DAYS) : released);
+    return Boolean(released && released <= asOf && released >= earliest);
+  }
+
+  // Two records of one cycle are surely the same statement only with the same period end or the same expected date.
+  function sameStatement(awaited, received) {
+    if (awaited.cycle?.id !== received.cycle?.id) return false;
+    const periodEnd = awaited.statement.periodEnd || awaited.cycle?.periodEnd;
+    const other = received.statement;
+    if (sameDay(periodEnd, other.periodEnd)) return true;
+    if (periodEnd && other.periodEnd && Math.abs(daysBetween(periodEnd, other.periodEnd)) > SAME_CYCLE_DAYS) return false;
+    return sameDay(awaited.statement.expectedReleaseDate, other.expectedReleaseDate || (!other.periodEnd && other.actualReleaseDate));
+  }
+
+  function describe({ periodEnd, expectedReleaseDate, actualReleaseDate }) {
+    return periodEnd ? `closing ${iso(periodEnd)}` : `released ${iso(expectedReleaseDate || actualReleaseDate)}`;
+  }
+
+  // Whether the statement of a record came, and what the dates leave open.
+  function judge(record, received, account, replacesPrediction) {
+    if (received.includes(record)) {
+      let cycleNote = null;
+      if ((account.rule?.type || "manual") === "manual") cycleNote = null;
+      else if (!record.cycle) cycleNote = "Its dates fit no cycle of the rule, so it counts for no cycle.";
+      else if (replacesPrediction && !sameStatement({ statement: record.cycle, cycle: record.cycle }, record)) {
+        cycleNote = `Taken as the statement ${describe(record.cycle)}, though its dates differ. If it is an extra one, that statement is missing.`;
+      }
+      return { cycleCame: true, cycleNote };
+    }
+    const others = received.filter(other => other.statement.accountId === record.statement.accountId);
+    if (others.some(other => sameStatement(record, other))) return { cycleCame: true, cycleNote: null };
+    const maybe = others.find(other => record.cycle && other.cycle?.id === record.cycle.id);
+    return {
+      cycleCame: false,
+      cycleNote: maybe ? `A statement ${describe(maybe.statement)} came and may be this one. If it is, set a status here.` : null
+    };
   }
 
   function cycleDate(item) {
@@ -224,7 +268,7 @@
     };
   }
 
-  function decorateEvent(event, account, asOfValue, cycleCame) {
+  function decorateEvent(event, account, asOfValue) {
     const asOf = parseDate(asOfValue);
     const expected = event.expectedReleaseDate;
     const toleranceDays = account.rule?.toleranceDays ?? 0;
@@ -238,7 +282,7 @@
 
     // A record without proof that the statement came can be a gap like a prediction.
     const isGap = Boolean(
-      !cycleCame &&
+      !event.cycleCame &&
       inferredStatus === "likely" &&
       expected &&
       addDays(expected, toleranceDays) < asOf &&
@@ -274,32 +318,34 @@
       event.status === "manual" || !(cycleDate(event) < firstCycle.get(event.accountId))
     );
 
+    const records = (data.statements || [])
+      .filter(statement => accounts.has(statement.accountId))
+      .map(statement => ownCycle(statement, accounts.get(statement.accountId)));
+    const received = records.filter(({ statement, cycle }) => hasCome({ statement: { ...statement, ...overrides[statement.id] }, cycle }, asOf));
+    const toEvent = (record, replacesPrediction) => {
+      const account = accounts.get(record.statement.accountId);
+      return { ...normalizeStatement(record.statement, account, asOf), ...judge(record, received, account, replacesPrediction) };
+    };
+
     const usedActualIds = new Set();
     const merged = tracked.map(event => {
-      const match = findRecorded(event, data.statements || []);
-      if (!match) return event;
-      usedActualIds.add(match.id);
-      return normalizeStatement(match, accounts.get(match.accountId), asOf);
+      const nearest = records.filter(record => record.cycle?.id === event.id)
+        .reduce((best, record) => best && best.daysOff < record.daysOff ? best : record, null);
+      if (!nearest) return event;
+      usedActualIds.add(nearest.statement.id);
+      return toEvent(nearest, true);
     });
 
-    for (const statement of data.statements || []) {
-      if (usedActualIds.has(statement.id)) continue;
-      const account = accounts.get(statement.accountId);
-      if (!account) continue;
-      const normalized = normalizeStatement(statement, account, asOf);
-      const anchor = normalized.calendarDate || normalized.expectedReleaseDate;
-      if (anchor && anchor >= from && anchor <= to) merged.push(normalized);
+    for (const record of records) {
+      if (usedActualIds.has(record.statement.id)) continue;
+      const event = toEvent(record, false);
+      const anchor = event.calendarDate || event.expectedReleaseDate;
+      if (anchor && anchor >= from && anchor <= to) merged.push(event);
     }
-
-    const received = (data.statements || []).filter(statement => hasCome({ ...statement, ...overrides[statement.id] }, asOf));
 
     return merged.map(event => {
       const account = accounts.get(event.accountId);
-      // The proof can stand in the record itself or in a second record of the same cycle.
-      const cycleCame = received.some(statement =>
-        statement.accountId === event.accountId && daysOffPrediction(event, statement) <= SAME_CYCLE_DAYS
-      );
-      let decorated = decorateEvent(event, account, asOf, cycleCame);
+      let decorated = decorateEvent(event, account, asOf);
       const override = overrides[event.id];
       if (override?.status) {
         const due = decorated.expectedReleaseDate || decorated.calendarDate;
@@ -308,6 +354,7 @@
           status: override.status,
           localOverride: true,
           isGap: false,
+          cycleNote: decorated.cycleCame ? decorated.cycleNote : null,
           manualOverdue: Boolean(override.status === "manual" && due && due < asOf)
         };
       }

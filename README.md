@@ -206,17 +206,22 @@ A monthly or quarterly statement becomes a **missing / gap** candidate when:
 2. the configured `toleranceDays` has also elapsed; and
 3. no record of that cycle shows that the statement came.
 
-A record shows it with the status `confirmed`, `uploaded` or `imported`, or with an `actualReleaseDate` up to the as-of date. A record that is only `expected` or `likely` does not. A `manual` record is not a gap but becomes overdue.
+A record shows it with the status `confirmed`, `uploaded` or `imported`, or with an `actualReleaseDate` up to the as-of date. A release date before the end of the period is no proof; where no period is known, the same holds for one more than five days before the expected date. A record that is only `expected` or `likely` shows nothing. A `manual` record is not a gap but becomes overdue.
+
+Every record counts for one cycle at most: the nearest by its own period end, or by release date where a period end is missing. So a very late statement, or a second copy of an old one, never covers the next cycle.
+
+An awaited record and a received one of the same cycle are the same statement when they have the same period end or the same expected date. If neither agrees, the awaited one stays a gap, and a note on it names the other: set a status there if they are the same.
 
 A recorded statement replaces the prediction when it is at most five days away from it: by period end when both have one, otherwise by release date. The release date is `expectedReleaseDate`; `actualReleaseDate` counts only when no expected date is entered, because a very late release would otherwise stand in for the next cycle. So enter the date the rule gives as the expected one and the real date as the actual one. Closing and release days move by a few days around weekends and holidays, and cycles are at least 28 days apart, so a neighbouring cycle is never taken. If two records are that close, the nearest one replaces the prediction and the other stays visible. `toleranceDays` is something else: how late a release may be before it counts as a gap.
 
 Prediction starts with the first recorded statement of an account. Older cycles were never tracked, so they are not shown as gaps. An account without any recorded statement is predicted for the whole window, so enter its latest known statement first.
 
-Limits to know:
+Limits to know. In the last three, the received statement carries a note in its details and in the timeline:
 
 - Rules follow the calendar month or quarter. A cycle counted in days, such as every 28 days, has no rule: a monthly rule would miss some of its missing statements. Use `manual` for it.
 - An account has one rule for its whole history. If the closing day moves by more than five days, older statements no longer match and their cycles show as gaps.
-- An extra statement within five days of a missing regular one stands in for it.
+- An extra statement within five days of a missing regular one stands in for it, unless the regular one is entered as `expected`. With the period end or expected date of the rule it cannot be told apart and carries no note.
+- With a release-day rule, a statement whose period ended before an earlier release day counts for no cycle, because it may be an old one. If a bank always releases more than a month after the period, leave out `periodEnd`.
 
 This keeps gap detection rule-driven instead of hardcoding every future month.
 
