@@ -421,6 +421,36 @@ assert.strictEqual(inUse(lastAwaited, monthRule), monthRule, "an awaited one pro
 assert.strictEqual(inUse(lastAwaited, monthRule, { w3: { status: "imported" } }).cycleDays, 28, "a local status does");
 assert.strictEqual(inUse(fourWeeks, { type: "manual" }).type, "manual", "manual review stays manual");
 
+// Every second statement of a 14-day bank lies on a 28-day cycle, and every one of a 42-, 56- or 84-day bank does or every second.
+const everyDaysFrom = (first, days, count) => Array.from({ length: count }, (_, index) => {
+  const closing = engine.iso(engine.addDays(first, days * index));
+  return { periodEnd: closing, expectedReleaseDate: engine.iso(engine.addDays(closing, 1)), status: "imported" };
+});
+const eighth = { ...closingDayRule, toleranceDays: 2 };
+for (const days of [14, 21, 35, 42, 56, 84]) {
+  const list = everyDaysFrom("2026-01-08", days, 14);
+  for (let missing = 0; missing < list.length; missing++) {
+    assert.strictEqual(inUse(list.filter((_, index) => index !== missing), eighth), eighth, `a bank of ${days} days is not one of 28 days`);
+  }
+}
+const twoWeeks = everyDaysFrom("2026-01-08", 14, 14).filter(({ periodEnd }) => periodEnd !== "2026-04-16");
+assert.deepStrictEqual(fourWeekGaps(twoWeeks, eighth, "monthly", ["2026-01-01", "2026-07-17", "2026-07-17"]), ["2026-04-09", "2026-05-09"], "a missing 14-day statement is not hidden");
+
+// A monthly bank that is late by varying days, entered as the README says: the rule date as expected, the real one as actual.
+const twelfth = { type: "releaseDayOnly", releaseDay: 12, toleranceDays: 3 };
+const lateGaps = (days, asOf) => fourWeekGaps(days.map((late, index) => {
+  const expectedReleaseDate = `2025-0${index + 1}-12`;
+  return { expectedReleaseDate, actualReleaseDate: engine.iso(engine.addDays(expectedReleaseDate, late ?? 0)), status: "imported", late };
+}).filter(statement => statement.late !== null), twelfth, "monthly", ["2025-01-01", asOf, asOf]);
+assert.deepStrictEqual(lateGaps([5, 9, 8, 4, 4], "2025-06-01"), [], "late releases that look like 28 days give no false gap");
+assert.deepStrictEqual(lateGaps([5, 9, 8, 4, -1], "2025-06-01"), [], "nor with one a day early");
+assert.deepStrictEqual(lateGaps([4, 10, null, 8, 4, 1, 9], "2025-07-30"), ["2025-03-12"], "and the missing one keeps its date");
+
+// A bank that left the 28 days for its present monthly rule gives no false gaps after the change.
+const nowMonthly = [...everyDaysFrom("2026-01-08", 28, 12), ...[1, 2, 3, 4, 5].map(month => ({ periodEnd: `2027-0${month}-08`, expectedReleaseDate: `2027-0${month}-09`, status: "imported" }))];
+assert.strictEqual(inUse(nowMonthly, eighth), eighth, "the latest statements decide");
+assert.deepStrictEqual(fourWeekGaps(nowMonthly, eighth, "monthly", ["2027-01-01", "2027-05-20", "2027-05-20"]), [], "the monthly statements after the change give no gap");
+
 // Monthly statements never look like that, whatever day the rule names, with one of them missing or not.
 for (const endDay of [1, 8, 15, 28, 30, 31]) {
   const months = engine.generateAccountEvents({ id: "weeks", rule: monthEnd(endDay) }, "2027-01-01", "2028-06-30")

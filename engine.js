@@ -229,7 +229,8 @@
 
   // Thirteen statements a year drift through a monthly rule: it shows gaps that are none, and real ones get lost among them.
   // Where at least four received statements, and half of all, lie on one 28-day cycle and the rule fits fewer, that cycle is used.
-  // Monthly closings cannot do that: four in a row spread over five days or more on it.
+  // Monthly closings cannot do that: four in a row spread over five days or more on it. Late releases of a monthly bank can by
+  // chance, so where the rule explains every release as a late one, it takes seven and three quarters of all.
   function accountInUse(account, statements, overrides = {}) {
     const type = account.rule?.type || "manual";
     if (type === "manual" || type === "everyDays") return account;
@@ -241,9 +242,9 @@
     const used = byPeriod ? closed : came.filter(released);
     const dateOf = statement => byPeriod ? statement.periodEnd : released(statement);
     const dates = [...new Set(used.map(dateOf))].sort();
-    const onCycle = (first, date) => {
+    const onCycle = (first, date, length = FOUR_WEEKS) => {
       const days = daysBetween(first, date);
-      return Math.abs(days - Math.round(days / FOUR_WEEKS) * FOUR_WEEKS) <= 1;
+      return Math.abs(days - Math.round(days / length) * length) <= 1;
     };
     let anchor = null;
     let fits = 0;
@@ -251,7 +252,17 @@
       const count = dates.filter(date => onCycle(first, date)).length;
       if (count > fits) [anchor, fits] = [first, count];
     }
-    if (fits < 4 || fits * 2 < dates.length) return account;
+    // Releases by which the days late could vary: none of them came clearly before its expected date, or none is entered.
+    const daysLate = used.filter(statement => statement.actualReleaseDate)
+      .map(statement => statement.expectedReleaseDate ? daysBetween(statement.expectedReleaseDate, statement.actualReleaseDate) : null);
+    const justLate = !byPeriod && daysLate.some(days => days !== 0) && daysLate.every(days => days === null || days > -SAME_CYCLE_DAYS);
+    if (justLate ? fits < 7 || fits * 4 < dates.length * 3 : fits < 4 || fits * 2 < dates.length) return account;
+    // Every second statement of a 14-day bank lies on a 28-day cycle too, and so does every statement of a 56-day bank.
+    if (dates.filter(date => onCycle(anchor, date, FOUR_WEEKS / 2)).length * 4 >= fits * 5) return account;
+    const found = dates.filter(date => onCycle(anchor, date));
+    if (found.filter((date, index) => index && daysBetween(found[index - 1], date) <= FOUR_WEEKS + 2).length * 2 < found.length - 1) return account;
+    // The latest statements decide: a bank that has left the cycle is not on it, however long it was.
+    if (dates.slice(-5).filter(date => onCycle(anchor, date)).length < 4) return account;
     // By the real dates: expected ones may have been copied from the rule and then always fit it.
     const real = used.map(statement => ({ ...statement, expectedReleaseDate: released(statement) }));
     const fitsRule = new Set(real.map(statement => ownCycle(statement, account).cycle?.id).filter(Boolean)).size;
