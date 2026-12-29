@@ -114,6 +114,7 @@ Supported cadence values in the demo:
 - `monthly`
 - `quarterly`
 - `irregular`
+- any text of your own, such as `every 28 days`, with the rule `everyDays`
 
 ### Statement
 
@@ -186,6 +187,20 @@ rule: {
 }
 ```
 
+### Every N days
+
+```js
+rule: {
+  type: "everyDays",
+  cycleDays: 28,
+  closingDate: "2026-08-11",
+  releaseAfterDays: 1,
+  toleranceDays: 5
+}
+```
+
+For a bank that closes every so many days instead of once a month: every 28 days makes 13 statements a year. `closingDate` is any one known closing date; all others are counted from it, back and forth. Where the period is not known, give one known `releaseDate` instead. `cycleDays` is a whole number from 14. The page stops with an error when one of them is missing, because the account would otherwise show no gaps at all.
+
 ### Release day only
 
 Use when the release day is predictable but the precise statement period is not.
@@ -200,7 +215,7 @@ Use this instead of inventing a pattern when the cycle is uncertain.
 
 ## Gap detection
 
-A monthly or quarterly statement becomes a **missing / gap** candidate when:
+A statement of a monthly, quarterly or `everyDays` account becomes a **missing / gap** candidate when:
 
 1. its expected release date has passed;
 2. the configured `toleranceDays` has also elapsed; and
@@ -212,14 +227,16 @@ Every record counts for one cycle at most: the nearest by its own period end, or
 
 An awaited record and a received one of the same cycle are the same statement when they have the same period end or the same expected date. If neither agrees, the awaited one stays a gap, and a note on it names the other: set a status there if they are the same.
 
-A recorded statement replaces the prediction when it is at most five days away from it: by period end when both have one, otherwise by release date. The release date is `expectedReleaseDate`; `actualReleaseDate` counts only when no expected date is entered, because a very late release would otherwise stand in for the next cycle. So enter the date the rule gives as the expected one and the real date as the actual one. Closing and release days move by a few days around weekends and holidays, and cycles are at least 28 days apart, so a neighbouring cycle is never taken. If two records are that close, the nearest one replaces the prediction and the other stays visible. `toleranceDays` is something else: how late a release may be before it counts as a gap.
+A recorded statement replaces the prediction when it is at most five days away from it: by period end when both have one, otherwise by release date. The release date is `expectedReleaseDate`; `actualReleaseDate` counts only when no expected date is entered, because a very late release would otherwise stand in for the next cycle. So enter the date the rule gives as the expected one and the real date as the actual one. Closing and release days move by a few days around weekends and holidays, and cycles are at least 14 days apart, so a neighbouring cycle is never taken. If two records are that close, the nearest one replaces the prediction and the other stays visible. `toleranceDays` is something else: how late a release may be before it counts as a gap.
 
 Prediction starts with the first recorded statement of an account. Older cycles were never tracked, so they are not shown as gaps. An account without any recorded statement is predicted for the whole window, so enter its latest known statement first.
 
+A 28-day cycle is also recognised under a rule that goes by the month or quarter, where its missing statements would be lost among false gaps. When at least four received statements, and at least half of all, lie 28 days apart (one day more or less) and the rule fits fewer of them, the dates are counted from those statements instead. The timeline names the rule in use, and every such prediction carries a note. Setting `everyDays` yourself works from the first statement.
+
 Limits to know. In the last three, the received statement carries a note in its details and in the timeline:
 
-- Rules follow the calendar month or quarter. A cycle counted in days, such as every 28 days, has no rule: a monthly rule would miss some of its missing statements. Use `manual` for it.
-- An account has one rule for its whole history. If the closing day moves by more than five days, older statements no longer match and their cycles show as gaps.
+- Under a monthly rule a 28-day cycle needs four received statements to be recognised. Until then a missing one still shows as a gap, but its date can be weeks off and there can be false gaps beside it. Cycles of any other number of days are not recognised: set `everyDays` for them.
+- An account has one rule for its whole history. If the closing day moves by more than five days, or a bank changes from months to 28 days, older statements no longer match and their cycles show as gaps.
 - An extra statement within five days of a missing regular one stands in for it, unless the regular one is entered as `expected`. With the period end or expected date of the rule it cannot be told apart and carries no note.
 - With a release-day rule, a statement whose period ended before an earlier release day counts for no cycle, because it may be an old one. If a bank always releases more than a month after the period, leave out `periodEnd`.
 

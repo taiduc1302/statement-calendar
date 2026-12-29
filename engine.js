@@ -5,8 +5,10 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   const RECEIVED_STATUSES = new Set(["confirmed", "uploaded", "imported"]);
   const TERMINAL_STATUSES = new Set([...RECEIVED_STATUSES, "manual"]);
-  // A long weekend moves a date by up to four days; cycles are at least 28 days apart, so 5 cannot reach a neighbour.
+  // A long weekend moves a date by up to four days; cycles are at least 14 days apart, so 5 cannot reach a neighbour.
   const SAME_CYCLE_DAYS = 5;
+  const MIN_CYCLE_DAYS = 14;
+  const FOUR_WEEKS = 28;
 
   function parseDate(value) {
     if (!value) return null;
@@ -70,6 +72,10 @@
     if (rule.type === "quarterly") {
       return `Quarterly; expected around day ${rule.releaseDay || 3} after each quarter end`;
     }
+    if (rule.type === "everyDays") {
+      return `Every ${rule.cycleDays} days${rule.measured ? ", measured from the recorded statements because the rule of this account does not fit them" : ""}; ` +
+        (rule.closingDate ? `expected ${rule.releaseAfterDays ?? 1} day(s) after it closes` : "exact statement period must be confirmed");
+    }
     return "Manual review; no reliable prediction rule";
   }
 
@@ -86,8 +92,28 @@
       status: "expected",
       source: `rule:${account.rule?.type || "manual"}`,
       notes: "",
+      cycleNote: account.rule?.measured
+        ? `The recorded statements come every ${account.rule.cycleDays} days, which the rule of this account does not fit. This date is counted from them.`
+        : null,
       generated: true
     };
+  }
+
+  // A cycle counted in days from one known closing, or from one known release where the period is not known.
+  function generateEveryDays(account, from, to) {
+    const { cycleDays, closingDate, releaseDate, releaseAfterDays = 1 } = account.rule;
+    if (!Number.isInteger(cycleDays) || cycleDays < MIN_CYCLE_DAYS || !iso(closingDate || releaseDate)) {
+      // Without them nothing could be predicted, and every gap of the account would be hidden.
+      throw new Error(`Account ${account.id}: the rule everyDays needs cycleDays (a whole number from ${MIN_CYCLE_DAYS}) and a closingDate or releaseDate`);
+    }
+    const firstRelease = closingDate ? addDays(closingDate, releaseAfterDays) : parseDate(releaseDate);
+    const events = [];
+    for (let days = Math.floor(daysBetween(firstRelease, from) / cycleDays) * cycleDays; ; days += cycleDays) {
+      const release = addDays(firstRelease, days);
+      if (release > to) return events;
+      const periodEnd = closingDate ? addDays(closingDate, days) : null;
+      if (release >= from) events.push(generatedEvent(account, periodEnd && addDays(periodEnd, 1 - cycleDays), periodEnd, release));
+    }
   }
 
   function generateAccountEvents(account, fromValue, toValue) {
@@ -113,6 +139,8 @@
         generated: true
       }];
     }
+
+    if (rule.type === "everyDays") return generateEveryDays(account, from, to);
 
     const events = [];
     const cursor = new Date(from.getFullYear(), from.getMonth() - 4, 1, 12);
@@ -178,15 +206,17 @@
   // The expected date names the cycle; the actual date of a very late release would point to the next one.
   function ownCycle(statement, account) {
     const periodEnd = parseDate(statement.periodEnd);
-    const release = parseDate(statement.expectedReleaseDate || statement.actualReleaseDate);
-    const anchor = periodEnd || release;
+    const dates = [statement.expectedReleaseDate, statement.actualReleaseDate].filter(Boolean).map(parseDate);
+    // Beside a measured cycle the expected date may come from the rule that does not fit, so the nearer of the two counts.
+    const releases = account.rule?.measured ? dates : dates.slice(0, 1);
+    const anchor = periodEnd || releases[0];
     if (!anchor) return { statement, cycle: null };
     const near = generateAccountEvents(account, addMonths(anchor, -2), addMonths(anchor, 6));
     let cycle = null;
     let daysOff = Infinity;
     for (const event of near) {
-      const [predicted, recorded] = event.periodEnd && periodEnd ? [event.periodEnd, periodEnd] : [event.expectedReleaseDate, release];
-      const days = recorded ? Math.abs(daysBetween(predicted, recorded)) : Infinity;
+      const [predicted, recorded] = event.periodEnd && periodEnd ? [event.periodEnd, [periodEnd]] : [event.expectedReleaseDate, releases];
+      const days = Math.min(...recorded.map(date => Math.abs(daysBetween(predicted, date))));
       // A manual review date is a reminder, not a predicted cycle, so only the same day counts.
       if (days <= (event.status === "manual" ? 0 : SAME_CYCLE_DAYS) && days < daysOff) [cycle, daysOff] = [event, days];
     }
@@ -195,6 +225,42 @@
       event.expectedReleaseDate >= periodEnd && event.expectedReleaseDate < cycle.expectedReleaseDate
     )) cycle = null;
     return { statement, cycle, daysOff };
+  }
+
+  // Thirteen statements a year drift through a monthly rule: it shows gaps that are none, and real ones get lost among them.
+  // Where at least four received statements, and half of all, lie on one 28-day cycle and the rule fits fewer, that cycle is used.
+  // Monthly closings cannot do that: four in a row spread over five days or more on it.
+  function accountInUse(account, statements, overrides = {}) {
+    const type = account.rule?.type || "manual";
+    if (type === "manual" || type === "everyDays") return account;
+    const came = (statements || []).filter(statement => statement.accountId === account.id &&
+      (RECEIVED_STATUSES.has(overrides[statement.id]?.status || statement.status) || statement.actualReleaseDate));
+    const released = statement => statement.actualReleaseDate || statement.expectedReleaseDate;
+    const closed = came.filter(statement => statement.periodEnd);
+    const byPeriod = closed.length * 2 >= came.length;
+    const used = byPeriod ? closed : came.filter(released);
+    const dateOf = statement => byPeriod ? statement.periodEnd : released(statement);
+    const dates = [...new Set(used.map(dateOf))].sort();
+    const onCycle = (first, date) => {
+      const days = daysBetween(first, date);
+      return Math.abs(days - Math.round(days / FOUR_WEEKS) * FOUR_WEEKS) <= 1;
+    };
+    let anchor = null;
+    let fits = 0;
+    for (const first of dates) {
+      const count = dates.filter(date => onCycle(first, date)).length;
+      if (count > fits) [anchor, fits] = [first, count];
+    }
+    if (fits < 4 || fits * 2 < dates.length) return account;
+    // By the real dates: expected ones may have been copied from the rule and then always fit it.
+    const real = used.map(statement => ({ ...statement, expectedReleaseDate: released(statement) }));
+    const fitsRule = new Set(real.map(statement => ownCycle(statement, account).cycle?.id).filter(Boolean)).size;
+    if (fits <= fitsRule) return account;
+
+    const rule = { type: "everyDays", cycleDays: FOUR_WEEKS, toleranceDays: account.rule.toleranceDays, measured: true };
+    if (!byPeriod) return { ...account, rule: { ...rule, releaseDate: anchor } };
+    const delays = used.filter(released).map(statement => Math.max(0, daysBetween(statement.periodEnd, released(statement)))).sort((a, b) => a - b);
+    return { ...account, rule: { ...rule, closingDate: anchor, releaseAfterDays: delays[Math.floor(delays.length / 2)] ?? 1 } };
   }
 
   // Its status shows that a statement came, or a release date up to the as-of date that is not before the end of its period.
@@ -286,7 +352,7 @@
       inferredStatus === "likely" &&
       expected &&
       addDays(expected, toleranceDays) < asOf &&
-      ["monthly", "quarterly"].includes(account.cadence)
+      (["monthly", "quarterly"].includes(account.cadence) || account.rule?.type === "everyDays")
     );
 
     return {
@@ -303,8 +369,8 @@
     const from = parseDate(fromValue);
     const to = parseDate(toValue);
     const asOf = parseDate(asOfValue);
-    const accounts = new Map(data.accounts.map(account => [account.id, account]));
-    const generated = data.accounts.flatMap(account => generateAccountEvents(account, from, to));
+    const accounts = new Map(data.accounts.map(account => [account.id, accountInUse(account, data.statements, overrides)]));
+    const generated = [...accounts.values()].flatMap(account => generateAccountEvents(account, from, to));
     const firstCycle = new Map();
 
     for (const statement of data.statements || []) {
@@ -401,6 +467,7 @@
     daysBetween,
     ruleLabel,
     generateAccountEvents,
+    accountInUse,
     resolvePredictedStatus,
     buildEvents,
     summarize,

@@ -380,4 +380,58 @@ assert.strictEqual(februaryRelease(28, 29), "2027-03-01", "closed on the last da
 assert.strictEqual(februaryRelease(28, 30), "2027-03-01", "so too with a later release day");
 assert.strictEqual(februaryRelease(28, 5), "2027-03-05", "a release in the next month is not touched");
 
+// A 28-day cycle, 13 statements a year. Each one left out is the only gap, by its own rule and under every rule by the month.
+const fourWeeks = Array.from({ length: 14 }, (_, index) => {
+  const closing = engine.iso(engine.addDays("2026-01-08", 28 * index));
+  return { periodEnd: closing, expectedReleaseDate: engine.iso(engine.addDays(closing, 1)), status: "imported" };
+});
+const everyFourWeeks = { type: "everyDays", cycleDays: 28, closingDate: "2026-06-25", toleranceDays: 2 };
+const fourWeekEvents = (statements, rule, cadence = "monthly", window = ["2026-01-01", "2027-01-31", "2027-01-31"]) => engine.buildEvents({
+  accounts: [{ id: "weeks", cadence, rule }],
+  statements: statements.map((statement, index) => ({ id: `w${index}`, accountId: "weeks", ...statement }))
+}, ...window);
+const fourWeekGaps = (...args) => fourWeekEvents(...args).filter(event => event.isGap).map(event => engine.iso(event.expectedReleaseDate));
+const releaseOnly = fourWeeks.map(({ expectedReleaseDate, status }) => ({ expectedReleaseDate, status }));
+// With the expected date copied from a rule by the month, thirteen of fourteen statements fill thirteen months.
+const byRuleDate = fourWeeks.map(({ expectedReleaseDate, status }) => ({ expectedReleaseDate: `${expectedReleaseDate.slice(0, 8)}09`, actualReleaseDate: expectedReleaseDate, status }));
+for (const rule of [everyFourWeeks, { ...closingDayRule, toleranceDays: 2 }, { type: "calendarMonth", releaseDay: 2, toleranceDays: 3 }, { type: "releaseDayOnly", releaseDay: 15, toleranceDays: 2 }]) {
+  for (const list of [fourWeeks, releaseOnly, ...(rule === everyFourWeeks ? [] : [byRuleDate])]) {
+    assert.deepStrictEqual(fourWeekGaps(list, rule), [], `${rule.type}: 28-day statements that all came give no gap`);
+    for (let missing = 1; missing < list.length - 1; missing++) {
+      const kept = list.filter((_, index) => index !== missing);
+      assert.deepStrictEqual(fourWeekGaps(kept, rule), [fourWeeks[missing].expectedReleaseDate], `${rule.type}: 28-day statement ${missing} is the only gap`);
+    }
+  }
+}
+const [firstWeeks] = engine.generateAccountEvents({ id: "weeks", rule: everyFourWeeks }, "2026-02-01", "2026-03-01");
+assert.deepStrictEqual([firstWeeks.periodStart, firstWeeks.periodEnd, firstWeeks.expectedReleaseDate].map(engine.iso), ["2026-01-09", "2026-02-05", "2026-02-06"], "dates before the known closing are counted back");
+assert.deepStrictEqual(fourWeekGaps(fourWeeks.filter((_, index) => index !== 5), everyFourWeeks, "every 28 days"), ["2026-05-29"], "the name of the cadence does not hide a gap");
+for (const broken of [{ cycleDays: undefined }, { cycleDays: 0 }, { cycleDays: 7 }, { closingDate: undefined }, { closingDate: "soon" }]) {
+  assert.throws(() => fourWeekGaps(fourWeeks, { ...everyFourWeeks, ...broken }), /Account weeks: the rule everyDays needs/, "an incomplete rule does not hide the gaps of its account");
+}
+
+// The cycle in use is named, and a statement that is only awaited does not count towards it.
+const monthRule = { type: "calendarMonth", releaseDay: 2, toleranceDays: 3 };
+const inUse = (statements, rule, overrides) => engine.accountInUse({ id: "weeks", cadence: "monthly", rule }, statements.map((statement, index) => ({ id: `w${index}`, accountId: "weeks", ...statement })), overrides).rule;
+assert.match(engine.ruleLabel({ rule: inUse(fourWeeks, monthRule) }), /Every 28 days, measured from the recorded statements/);
+assert.match(fourWeekEvents(fourWeeks.filter((_, index) => index !== 5), monthRule).find(event => event.isGap).cycleNote, /every 28 days/);
+assert.strictEqual(inUse(fourWeeks.slice(0, 3), monthRule), monthRule, "three statements are too few");
+const lastAwaited = fourWeeks.slice(0, 4).map((statement, index) => index === 3 ? { ...statement, status: "expected" } : statement);
+assert.strictEqual(inUse(lastAwaited, monthRule), monthRule, "an awaited one proves nothing");
+assert.strictEqual(inUse(lastAwaited, monthRule, { w3: { status: "imported" } }).cycleDays, 28, "a local status does");
+assert.strictEqual(inUse(fourWeeks, { type: "manual" }).type, "manual", "manual review stays manual");
+
+// Monthly statements never look like that, whatever day the rule names, with one of them missing or not.
+for (const endDay of [1, 8, 15, 28, 30, 31]) {
+  const months = engine.generateAccountEvents({ id: "weeks", rule: monthEnd(endDay) }, "2027-01-01", "2028-06-30")
+    .map(event => ({ periodEnd: engine.iso(event.periodEnd), expectedReleaseDate: engine.iso(event.expectedReleaseDate), status: "imported" }));
+  for (const releaseDay of [2, 16, 29]) {
+    const rule = { type: "releaseDayOnly", releaseDay };
+    for (let start = 0; start < months.length - 4; start++) for (let missing = start; missing < start + 5; missing++) {
+      assert.strictEqual(inUse(months.slice(start, start + 5).filter((_, index) => start + index !== missing), rule), rule, `closing day ${endDay} stays monthly`);
+    }
+    assert.strictEqual(inUse(months, rule), rule, `closing day ${endDay} stays monthly over a long history`);
+  }
+}
+
 console.log("engine.test.js: all assertions passed");

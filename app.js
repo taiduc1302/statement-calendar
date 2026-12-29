@@ -235,7 +235,7 @@
       .sort((a, b) => (b.periodEnd || b.calendarDate) - (a.periodEnd || a.calendarDate));
 
     els.timelineMeta.textContent =
-      `${ownerName(account)} · ${account.institution} · ${titleCase(account.cadence)} · ${titleCase(account.confidence)} confidence · ${ENGINE.ruleLabel(account)}`;
+      `${ownerName(account)} · ${account.institution} · ${titleCase(account.cadence)} · ${titleCase(account.confidence)} confidence · ${ruleInUse(account)}`;
 
     els.timelineList.innerHTML = events.length ? events.map(event => {
       const meta = statusMeta[event.status];
@@ -339,9 +339,9 @@
       detail("Expected release", fmtOptionalDate(activeEvent.expectedReleaseDate)),
       detail("Actual release", fmtOptionalDate(activeEvent.actualReleaseDate)),
       detail("Confidence", escapeHtml(titleCase(account.confidence))),
-      detail("Source / reason", escapeHtml(activeEvent.source || ENGINE.ruleLabel(account))),
+      detail("Source / reason", escapeHtml(activeEvent.source || ruleInUse(account))),
       detail("Cadence", escapeHtml(titleCase(account.cadence))),
-      detail("Prediction rule", escapeHtml(ENGINE.ruleLabel(account))),
+      detail("Prediction rule", escapeHtml(ruleInUse(account))),
       detail("Tolerance", `${activeEvent.toleranceDays || 0} day(s)`),
       detail("Gap state", activeEvent.isGap ? "Missing / gap detected" : activeEvent.manualOverdue ? "Manual review overdue" : "No gap detected"),
       ...(activeEvent.cycleNote ? [detail("Check", escapeHtml(activeEvent.cycleNote))] : []),
@@ -389,6 +389,10 @@
 
   function accountLabel(account) {
     return `${account.institution} · ${account.name}${account.suffix ? ` •${account.suffix}` : ""}`;
+  }
+
+  function ruleInUse(account) {
+    return ENGINE.ruleLabel(ENGINE.accountInUse(account, DATA.statements, localOverrides));
   }
 
   function ownerName(account) {

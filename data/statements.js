@@ -74,6 +74,17 @@ window.statementCalendarData = {
       notes: "Demo quarterly statement."
     },
     {
+      id: "demo-four-week",
+      owner: "taylor",
+      institution: "Demo Savings Co.",
+      name: "Four-Week Credit Card",
+      suffix: "4321",
+      cadence: "every 28 days",
+      confidence: "high",
+      rule: { type: "everyDays", cycleDays: 28, closingDate: "2026-08-11", releaseAfterDays: 1, toleranceDays: 5 },
+      notes: "Demo cycle of 28 days, 13 statements a year."
+    },
+    {
       id: "demo-irregular",
       owner: "taylor",
       institution: "Demo Savings Co.",
@@ -156,6 +167,26 @@ window.statementCalendarData = {
       periodEnd: "2026-09-30",
       expectedReleaseDate: "2026-10-03",
       actualReleaseDate: "2026-10-04",
+      status: "uploaded",
+      source: "demo statement record"
+    },
+    {
+      id: "demo-four-week-2026-08",
+      accountId: "demo-four-week",
+      periodStart: "2026-07-15",
+      periodEnd: "2026-08-11",
+      expectedReleaseDate: "2026-08-12",
+      actualReleaseDate: "2026-08-12",
+      status: "imported",
+      source: "demo statement record"
+    },
+    {
+      id: "demo-four-week-2026-10",
+      accountId: "demo-four-week",
+      periodStart: "2026-09-09",
+      periodEnd: "2026-10-06",
+      expectedReleaseDate: "2026-10-07",
+      actualReleaseDate: "2026-10-07",
       status: "uploaded",
       source: "demo statement record"
     }
